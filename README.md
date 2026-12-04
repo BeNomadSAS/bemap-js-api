@@ -6,7 +6,10 @@
 
 ### 🌐 **[▶ Open the live demo →](https://benomadsas.github.io/bemap-js-api/)**
 
+📚 BeMap REST API reference and guides: **[docs.benomad.com](https://docs.benomad.com/bemap-api/)**
+
 [![live demo](https://img.shields.io/badge/▶_live_demo-online-2ea44f?style=flat-square)](https://benomadsas.github.io/bemap-js-api/)
+[![docs](https://img.shields.io/badge/docs-docs.benomad.com-1f6feb?style=flat-square)](https://docs.benomad.com/)
 ![version](https://img.shields.io/badge/version-2.0.6-2ea44f?style=flat-square)
 ![engines](https://img.shields.io/badge/engines-MapLibre%20GL%20·%20Leaflet%20·%20OpenLayers-1f6feb?style=flat-square)
 ![tiles](https://img.shields.io/badge/BeNomad%20Tiles-PMTiles%20vector-8957e5?style=flat-square)

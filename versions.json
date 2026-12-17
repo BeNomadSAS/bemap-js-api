@@ -2,9 +2,5 @@
   "stable": {
     "version": "2.1.0",
     "path": ""
-  },
-  "dev": {
-    "version": "2.1.0-rc.1",
-    "path": "dev/"
   }
 }

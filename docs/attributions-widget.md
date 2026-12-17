@@ -7,7 +7,7 @@ a popover.
 ## What it shows
 
 - Library line — `BeMap JS API v2.0.0 © BeNomad`
-- Active engine line — `MapLibre GL JS v5` / `Leaflet 1.9` / `OpenLayers 10`
+- Active engine line — `MapLibre GL JS v6` / `Leaflet 1.9` / `OpenLayers 10`
 - Active data source attribution:
   - WMS: `© BeNomad WMS`
   - BeNomad Tiles: `© BeNomad · © OpenStreetMap contributors`

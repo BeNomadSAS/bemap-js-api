@@ -63,10 +63,32 @@
     else { map.native.once ? map.native.once('load', cb) : map.native.on('load', cb); }
   }
 
+  // Add the source + layer DIRECTLY on the native MapLibre map. The library
+  // does not know them, so it cannot put them back when the style changes
+  // (style switch, BeNomad Tiles back after an outage): add them again on
+  // every style change. Safe to call often: it only adds what is missing.
+  function addVehicle() {
+    if (!(map.native.style && map.native.style._loaded)) return;   // new style not parsed yet
+    try {
+      if (!map.native.getSource('vehicle')) {
+        map.native.addSource('vehicle', {
+          type: 'geojson',
+          data: { type: 'Feature', geometry: { type: 'Point', coordinates: route[0] } }
+        });
+      }
+      if (!map.native.getLayer('vehicle-dot')) {
+        map.native.addLayer({
+          id: 'vehicle-dot',
+          type: 'circle',
+          source: 'vehicle',
+          paint: { 'circle-radius': 10, 'circle-color': '#e74c3c', 'circle-stroke-width': 3, 'circle-stroke-color': '#fff' }
+        });
+      }
+    } catch (e) { /* style still changing: the next 'styledata' retries */ }
+  }
+  map.native.on('styledata', addVehicle);
+
   whenMapReady(function () {
-    // Add the source + layer DIRECTLY on the native MapLibre map. The
-    // library's addGeoJsonSource wrapper has been deferring the addSource
-    // call past the moment we need it, so we skip it here.
     try {
       if (!map.native.getSource('vehicle')) {
         map.native.addSource('vehicle', {

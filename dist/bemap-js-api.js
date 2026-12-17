@@ -5,9 +5,9 @@
 
 var bemap = bemap || {};
 
-bemap.version = '2.0.6';
-bemap.olVersion = '10.8.0';
-bemap.maplibreVersion = '5.24.0';
+bemap.version = '2.1.0';
+bemap.olVersion = '10.11.0';
+bemap.maplibreVersion = '6.19.0';
 
 /**
  * Extends the class declaration with the parent class.
@@ -6637,7 +6637,9 @@ bemap.MapLibreMap = function(context, target, options) {
     // zoom + `Shift+arrow` rotate/tilt); granular `{pan, zoom}` collapses to
     // "either-or" here. Consumers needing finer control can reach
     // `map.native.keyboard.disableRotation()` etc. after construction.
-    keyboard: _ctrl.keyboard.pan || _ctrl.keyboard.zoom
+    keyboard: _ctrl.keyboard.pan || _ctrl.keyboard.zoom,
+    // Keep the MapLibre 5 rendering: MapLibre 6 defaults to 4 (tile slicing), undefined turns it off.
+    zoomLevelsToOverscale: undefined
   };
   this._keyboardEnabled = !!(_ctrl.keyboard.pan || _ctrl.keyboard.zoom);
   this._keyboardOptions = _ctrl.keyboard;
@@ -6648,7 +6650,19 @@ bemap.MapLibreMap = function(context, target, options) {
   if (this._tilesAuth || (context && (typeof context.getProxy === 'function' ? context.getProxy() : context.proxy))) {
     _nativeOpts.transformRequest = bemap.MapLibreMap._buildTransformRequest(context, this._tilesAuth);
   }
-  this.native = new maplibregl.Map(_nativeOpts);
+  try {
+    this.native = new maplibregl.Map(_nativeOpts);
+  } catch (e) {
+    // MapLibre 6 needs WebGL2 and throws GPUInitializationError without it.
+    if (!e || e.name !== 'GPUInitializationError') throw e;
+    var _gpuMsg = 'bemap.MapLibreMap needs WebGL2, which this browser or device does not provide.';
+    console.error('[bemap] ' + _gpuMsg + ' ' + e.message);
+    throw new bemap.Error({
+      code: bemap.Error.MISSING_DEPENDENCY,
+      message: _gpuMsg,
+      context: { engine: 'maplibre', missing: ['WebGL2'], cause: e }
+    });
+  }
 
   // Default-style "bootstrap → refresh", or a deferred named style — run once on
   // init, after the native map exists so setStyle() has a target to swap into.
@@ -6822,9 +6836,9 @@ bemap.MapLibreMap = function(context, target, options) {
       if (status === 401) {
         // Pass the WRAPPER (_authSelf), not _authSelf.native. handle401
         // calls `arg.setStyle(spec)` internally — when arg is the wrapper,
-        // bemap.MapLibreMap.prototype.setStyle attaches the
-        // `once('idle', () => _overlayCatalog.replayOnto(self))`
-        // listener so every SOURCE/LAYER overlay (polyline / polygon / circle /
+        // bemap.MapLibreMap.prototype.setStyle replays the overlay catalogue
+        // once the new style is applied (_onStyleApplied),
+        // so every SOURCE/LAYER overlay (polyline / polygon / circle /
         // raster / heatmap) registered before the 401 storm gets re-added on
         // the new style. (DOM overlays — markers / popups — live in the map
         // container, survive setStyle untouched, and are intentionally NOT in
@@ -6885,6 +6899,22 @@ bemap.MapLibreMap = function(context, target, options) {
     if (e && e.error && e.error.message && e.error.message.indexOf('could not be decoded') !== -1) {
       return; // Silently ignore WMS tile decode errors
     }
+  });
+
+  // MapLibre 6 fires 'error' when its worker file cannot load: say which file is missing,
+  // once, and put it on the bemap error channel.
+  var _workerSelf = this;
+  this.native.on('error', function (e) {
+    var msg = e && e.error && e.error.message;
+    if (_workerSelf._workerErrorReported || !msg || msg.indexOf('Worker failed to load') !== 0) return;
+    _workerSelf._workerErrorReported = true;
+    var _workerMsg = 'MapLibre could not load maplibre-gl-worker.mjs: copy it next to maplibre-gl.js, or call maplibregl.setWorkerUrl().';
+    console.error('[bemap] ' + _workerMsg);
+    _workerSelf._fireError(new bemap.Error({
+      code: bemap.Error.MISSING_DEPENDENCY,
+      message: _workerMsg,
+      context: { engine: 'maplibre', missing: ['maplibre-gl-worker.mjs'], workerUrl: maplibregl.getWorkerUrl ? maplibregl.getWorkerUrl() : null }
+    }));
   });
 
   // Cursor pointer on hover over GeoJSON features
@@ -7091,51 +7121,70 @@ bemap.MapLibreMap._normalizeBounds = function (b) {
 };
 
 /**
- * Run a callback when the map style is ready.
- * If the style is already loaded, executes immediately; otherwise waits for the 'load' event
- * with a safety timeout fallback.
+ * True when the current stylesheet is parsed, even if some sources are still
+ * loading. `isStyleLoaded()` stays false while any source loads (e.g. a GeoJSON
+ * source updated every frame by an animation), but addSource / addLayer only
+ * need the parsed stylesheet (MapLibre's Style#_checkLoaded checks `_loaded`).
+ * @private
+ */
+bemap.MapLibreMap.prototype._isStyleParsed = function () {
+  var native = this.native;
+  if (!native) return false;
+  try {
+    if (native.style && native.style._loaded) return true;
+    if (typeof native.isStyleLoaded === 'function' && native.isStyleLoaded()) return true;
+    // getStyle() returns nothing before the stylesheet is parsed (PMT-66).
+    return !!(typeof native.getStyle === 'function' && native.getStyle());
+  } catch (e) { return false; }
+};
+
+/**
+ * Run a callback when the map style is ready: stylesheet parsed and no
+ * setStyle in flight. Waits for 'style.load' / 'idle', with a bounded poll as
+ * safety net.
  */
 bemap.MapLibreMap.prototype._whenStyleReady = function(fn) {
   var _this = this;
-  // `isStyleLoaded()` LIES during the post-setStyle gap: it returns true
-  // for the OLD style while MapLibre is parsing the new stylesheet. Any
-  // addSource / addLayer issued in that window hits the stale Style and
-  // gets wiped wholesale when MapLibre's Style#_load replaces it. That's
-  // the root cause of "5 of 33 polylines survive in evsmartrouting" — the
-  // first 5 polylines arrive during the gap, hit the fast path, run
-  // against the doomed Style, and get discarded.
-  //
-  // Use `'idle'` instead — MapLibre fires it once everything has settled:
-  // style fully loaded AND first render pass complete. After idle, addSource
-  // / addLayer reliably stick.
-  var inFlight = this._setStyleInFlight === true;
-  if (!inFlight && this.native.isStyleLoaded()) { fn(); return; }
-  // PMT-66: during a tiles outage the tiles never settle (no 'idle'); a parsed style is enough.
-  if (this._tilesFallbackActive && this._isStyleParsed()) { fn(); return; }
+  // During the post-setStyle gap the OLD style still answers "loaded". Any
+  // addSource / addLayer issued in that window hits the stale Style and gets
+  // wiped when the new one replaces it — the root cause of "5 of 33 polylines
+  // survive in evsmartrouting". So never run while `_setStyleInFlight` is set;
+  // setStyle clears it once the new style is applied (_onStyleApplied).
+  // PMT-66: during a tiles outage the tiles never settle (no 'idle'); a parsed
+  // style is enough.
+  var ready = function () {
+    if (!_this._isStyleParsed()) return false;
+    return _this._setStyleInFlight !== true || _this._tilesFallbackActive === true;
+  };
+  if (ready()) { fn(); return; }
   var fired = false;
-  // After a setStyle, MapLibre fires 'style.load' once the new stylesheet is
-  // parsed but BEFORE everything is settled — chain to a fresh 'idle' after it.
-  // Guard on `fired`: if 'idle' already fired first, this must NOT register a
-  // second 'idle' listener (which would never fire and leak). Named so `done`
-  // can remove it up-front.
-  var onStyleLoad = function () { if (!fired) _this.native.once('idle', done); };
+  var timer = null;
+  var tries = 0;
+  var check = function () { if (ready()) done(); };
   var done = function () {
     if (fired) return;
     fired = true;
-    done._done = true;
-    try { _this.native.off('style.load', onStyleLoad); } catch (e) { /* ignore */ }
+    done._done = true;   // read by the PMT-66 outage waiter list
+    if (timer) clearTimeout(timer);
+    try {
+      _this.native.off('style.load', check);
+      _this.native.off('idle', check);
+    } catch (e) { /* ignore */ }
     fn();
   };
-
-  this.native.once('idle', done);
-  this.native.once('style.load', onStyleLoad);
+  this.native.on('style.load', check);
+  this.native.on('idle', check);
   if (this._tilesFallbackEnabled) this._addTilesFallbackWaiter(done);
-  // Single safety net for cached / synchronously-resolved styles where the
-  // events never fire (rare). Cut from 4 staggered polls to 1 — 33 polylines
-  // each with 4 timers = 132 timers, which felt "heavy" in the consumer app.
-  setTimeout(function () {
-    if (_this._setStyleInFlight !== true && _this.native.isStyleLoaded()) done();
-  }, 1500);
+  // Safety net: a diff setStyle fires no 'style.load', and 'idle' never fires
+  // while an animation keeps a source busy. Poll every 250 ms, for ~30 s max.
+  // One poll per waiter: addPolyline bursts share one waiter (_flushStyleOps).
+  var poll = function () {
+    timer = null;
+    if (fired) return;
+    if (ready()) { done(); return; }
+    if (++tries < 120) timer = setTimeout(poll, 250);
+  };
+  timer = setTimeout(poll, 250);
 };
 
 /* ------------------------------------------------------------
@@ -7182,7 +7231,7 @@ bemap.MapLibreMap.prototype._flushStyleOps = function (ops) {
   };
   // ONE _whenStyleReady subscription for the whole batch instead of one
   // per op — avoids 17 separate listeners + 17 timeouts.
-  if (this.native.isStyleLoaded() && this._setStyleInFlight !== true) {
+  if (this._isStyleParsed() && this._setStyleInFlight !== true) {
     runAll();
   } else {
     this._whenStyleReady(runAll);
@@ -7585,7 +7634,10 @@ bemap.MapLibreMap.prototype.addLayer = function(layer, options) {
     // it ran against LeafletMap) ends up stacking the WMS raster layer
     // ON TOP of the loaded PMTiles — symptom: "PMTiles loads then snaps
     // back to WMS". Register the layer logically and return.
-    if (this._hasCustomStyle || this._hasTilesConfig) {
+    // A transparent, non-base BemapLayer (traffic…) is an overlay, not a
+    // background: it is always drawn over the vector map (BEMAP-2086).
+    var isOverlay = layer.transparent === true && !layer.base;
+    if ((this._hasCustomStyle || this._hasTilesConfig) && !isOverlay) {
       layer.native = { id: layerId, type: 'raster' };
       if (layer.map === null) layer.map = this;
       bemap.Map.prototype.addLayer.call(this, layer);
@@ -7596,10 +7648,18 @@ bemap.MapLibreMap.prototype.addLayer = function(layer, options) {
     var addWms = function() {
       if (!_this.native.getSource(layerId)) {
         _this.native.addSource(layerId, { type: 'raster', tiles: [wmsUrl], tileSize: 256 });
-        _this.native.addLayer({ id: layerId, type: 'raster', source: layerId });
+        _this.native.addLayer({ id: layerId, type: 'raster', source: layerId,
+          layout: { visibility: layer.visible === false ? 'none' : 'visible' } });
       }
     };
     this._whenStyleReady(addWms);
+    // setStyle wipes it: put the overlay back after each style change, like
+    // polylines and raster layers. Same id, so a second replay adds nothing.
+    if (isOverlay && this._overlayCatalog) {
+      this._overlayCatalog.register('bemaplayer', layerId, function(map) {
+        if (map === _this && _this.native) _this._whenStyleReady(addWms);
+      });
+    }
     layer.native = { id: layerId, type: 'raster' };
 
   } else if (bemap.inheritsof(layer, bemap.WmsLayer)) {
@@ -8627,32 +8687,22 @@ bemap.MapLibreMap.prototype._stopTilesFallback = function () {
 };
 
 /**
- * Is the style JSON parsed (MapLibre returns no style before)? Unlike
- * `isStyleLoaded()`, does not wait for the tiles.
- * @private
- * @return {Boolean}
- */
-bemap.MapLibreMap.prototype._isStyleParsed = function () {
-  try { return !!(this.native && this.native.getStyle()); } catch (e) { return false; }
-};
-
-/**
- * Run `fn` when the map has loaded, as `isStyleLoaded()` / 'load' always did;
- * during a tiles outage, as soon as the style is parsed ('load' never comes
- * while the tiles hang).
+ * Run `fn` as soon as the style is parsed (`_isStyleParsed`). Not
+ * `isStyleLoaded()`: it stays false while any source loads, e.g. an animated
+ * GeoJSON source, or the tiles during an outage ('load' never comes again then).
  * @private
  * @param {Function} fn
  * @return {bemap.MapLibreMap} this
  */
 bemap.MapLibreMap.prototype._whenMapLoaded = function (fn) {
-  if (this.native.isStyleLoaded()) { fn(); return this; }
-  if (this._tilesFallbackActive && this._isStyleParsed()) { fn(); return this; }
+  if (this._isStyleParsed()) { fn(); return this; }
   var run = function () {
     if (run._done) return;
     run._done = true;
     fn();
   };
   this.native.once('load', run);
+  this.native.once('style.load', run);
   if (this._tilesFallbackEnabled && !this._nativeLoadFired) this._addTilesFallbackWaiter(run);
   return this;
 };
@@ -8888,6 +8938,8 @@ bemap.MapLibreMap.prototype.removeLayer = function(layer) {
     //    registry entries. Without this, addMarker(m, {layer}) markers
     //    would remain visible after the parent layer was removed.
     try { this.clearLayer(layer); } catch (e) {}
+    // A removed WMS overlay must not come back on the next setStyle (BEMAP-2086).
+    if (this._overlayCatalog) this._overlayCatalog.unregister('bemaplayer', layer._maplibreId);
 
     // 2. Remove the native layer + source for this layer's own
     //    raster/vector backing (e.g. WMS BemapLayer, RasterLayer).
@@ -8978,6 +9030,7 @@ bemap.MapLibreMap.prototype.clearLayer = function(layer) {
     layer._clusterLayerIds = [];
   }
   if (layer._clusterSourceId) {
+    if (_cat) _cat.unregister('cluster', layer._clusterSourceId);
     try { if (this.native.getSource(layer._clusterSourceId)) this.native.removeSource(layer._clusterSourceId); } catch(e4) {}
     layer._clusterSourceId = null;
   }
@@ -9797,6 +9850,43 @@ bemap.MapLibreMap.prototype.addRasterLayer = function(layer) {
 // =========================================================================
 
 /**
+ * Called right after `native.setStyle`: clear `_setStyleInFlight` and replay
+ * the overlay catalogue ONCE, as soon as the new style is applied. A diff
+ * setStyle updates the current Style synchronously and fires no 'style.load',
+ * and 'idle' never fires while an animation keeps a source busy — so take
+ * whichever comes first: style already parsed (diff), 'style.load', or 'idle'.
+ * The generation counter keeps a stale clear from an earlier setStyle from
+ * clearing the flag of a newer one.
+ * @private
+ */
+bemap.MapLibreMap.prototype._onStyleApplied = function () {
+  var self = this;
+  var native = this.native;
+  var gen = this._setStyleGen = (this._setStyleGen || 0) + 1;
+  // PMT-66: during a tiles outage, show the WMS on the new style and replay the
+  // overlays now (the new style's tiles may never settle).
+  var outageReplay = this._tilesFallbackActive ? this._showTilesFallbackWms(true)._replayOverlaysInOutage() : null;
+  var cleared = false;
+  var clear = function () {
+    if (cleared) return;
+    cleared = true;
+    try {
+      native.off('style.load', clear);
+      native.off('idle', clear);
+    } catch (e) { /* ignore */ }
+    var replayedInOutage = !!(outageReplay && outageReplay._done);
+    if (outageReplay) outageReplay._done = true;   // a replay still pending must not run at a later outage
+    if (gen !== self._setStyleGen) return;   // a newer setStyle owns the flag
+    self._setStyleInFlight = false;
+    // Already replayed during the outage: a second replay would add rasters twice.
+    if (self._overlayCatalog && !replayedInOutage) self._overlayCatalog.replayOnto(self);
+  };
+  native.once('style.load', clear);
+  native.once('idle', clear);
+  if (native.style && native.style._loaded) setTimeout(clear, 0);
+};
+
+/**
  * Replace `bemap.Map.prototype.setStyle` for MapLibre — accepts either a
  * URL or an inline style object, fetches + resolves placeholders via
  * `bemap.TilesStyle`, calls native `setStyle`, and **replays the overlay
@@ -9859,17 +9949,7 @@ bemap.MapLibreMap.prototype.setStyle = function (urlOrObject, options) {
     // path (isStyleLoaded() returns true for the OLD style during the gap).
     this._setStyleInFlight = true;
     this.native.setStyle(resolved);
-    var _outageReplay = this._tilesFallbackActive ? this._showTilesFallbackWms(true)._replayOverlaysInOutage() : null;
-    // 'idle' fires AFTER style.load AND after the first render pass — the
-    // canonical "everything settled" event. 'styledata' fires too early,
-    // before MapLibre's Style#_load swaps the stylesheet, so overlays
-    // re-added then get wiped.
-    this.native.once('idle', function () {
-      self._setStyleInFlight = false;
-      // PMT-66: already replayed during the outage — a second replay would add rasters twice.
-      if (self._overlayCatalog && !(_outageReplay && _outageReplay._done)) self._overlayCatalog.replayOnto(self);
-      if (_outageReplay) _outageReplay._done = true;   // a replay still pending must not run at a later outage
-    });
+    this._onStyleApplied();
     return this;
   }
   // Resolve a Worker style reference against the tilesHost. This covers both a
@@ -9899,13 +9979,7 @@ bemap.MapLibreMap.prototype.setStyle = function (urlOrObject, options) {
         self._currentStyleSpec = style;
         self._setStyleInFlight = true;
         self.native.setStyle(style);
-        var _outageReplay = self._tilesFallbackActive ? self._showTilesFallbackWms(true)._replayOverlaysInOutage() : null;
-        // 'idle' (not 'styledata') — see in-line setStyle path above.
-        self.native.once('idle', function () {
-          self._setStyleInFlight = false;
-          if (self._overlayCatalog && !(_outageReplay && _outageReplay._done)) self._overlayCatalog.replayOnto(self);
-          if (_outageReplay) _outageReplay._done = true;
-        });
+        self._onStyleApplied();
       })
       .catch(function (err) {
         if (urlOrObject && (urlOrObject === self._pendingStyleName || urlOrObject === self._initStyleName) && _askSeq === self._styleAskSeq) {
@@ -10078,7 +10152,7 @@ bemap.MapLibreMap.prototype.add3DBuildings = function (options) {
   };
   self._3dBuildingsTokens = self._3dBuildingsTokens || {};
   self._3dBuildingsTokens[layerId] = token;
-  if (this.native.isStyleLoaded()) fn();
+  if (this._isStyleParsed()) fn();
   else this.native.once('load', fn);
   if (this._overlayCatalog) this._overlayCatalog.register('3dbuildings', layerId, function (map) {
     if (!map.native.getLayer(layerId)) fn();
@@ -20031,6 +20105,13 @@ bemap.MapLibreMap.prototype.addClusterPoints = function(clusterLayer, points, op
       }
     });
 
+    clusterLayer._clusterLayerIds = [clustersId, countId, pointsId];
+
+    // Layer handlers live on the map and survive a setStyle: bind them once.
+    var bound = _this._clusterHandlersBound = _this._clusterHandlersBound || {};
+    if (bound[clustersId]) return;
+    bound[clustersId] = true;
+
     // Click on cluster → zoom in
     _this.native.on('click', clustersId, function(e) {
       var feat = _this.native.queryRenderedFeatures(e.point, { layers: [clustersId] });
@@ -20044,11 +20125,18 @@ bemap.MapLibreMap.prototype.addClusterPoints = function(clusterLayer, points, op
     // Cursor pointer on clusters
     _this.native.on('mouseenter', clustersId, function() { _this.native.getCanvas().style.cursor = 'pointer'; });
     _this.native.on('mouseleave', clustersId, function() { _this.native.getCanvas().style.cursor = ''; });
-
-    clusterLayer._clusterLayerIds = [clustersId, countId, pointsId];
   };
 
   this._whenMapLoaded(addToMap);
+
+  // setStyle wipes the source and layers: the catalog replays them with the
+  // points of the latest call.
+  if (this._overlayCatalog && !this._replaying) {
+    this._overlayCatalog.register('cluster', sourceId, function(map) {
+      if (map !== _this || !_this.native) return;
+      _this._whenMapLoaded(addToMap);
+    });
+  }
 
   return this;
 };

@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="../dist/bemap-js-api.css" type="text/css" />
 
     <!-- Third-party rendering helpers -->
-    <script src="../lib/showdown/dist/showdown.min.js"></script>
+    <script src="../lib/marked/index.js"></script>
     <script src="../lib/codemirror/lib/codemirror.js"></script>
     <script src="../lib/codemirror/mode/xml/xml.js"></script>
     <script src="../lib/codemirror/mode/css/css.js"></script>
@@ -122,7 +122,7 @@
     // Map Provider — filters the sidebar (display preference, not Context).
     var providerSel = el('select', { id: 'providerSelect' }, [
       el('option', { value: 'openlayers', text: 'OpenLayers v10' }),
-      el('option', { value: 'maplibre',   text: 'MapLibre GL v5' }),
+      el('option', { value: 'maplibre',   text: 'MapLibre GL' }),
       el('option', { value: 'leaflet',    text: 'Leaflet v1.9' })
     ]);
     var providerInfo = el('div', { class: 'pc-info', id: 'providerInfo', text: '' });
@@ -639,11 +639,18 @@
   bemap.miniweb.loadMarkdownFile = function (target, url, opts) {
     target.innerHTML = '';
     fetch(url).then(function (r) { return r.text(); }).then(function (md) {
-      var conv = new showdown.Converter();
-      conv.setOption('tables', true);
-      conv.setOption('parseImgDimensions', true);
-      conv.setOption('backslashEscapesHTMLTags', false);
-      target.innerHTML = conv.makeHtml(md);
+      var ids = {};
+      var conv = new marked.Marked({ renderer: { heading: function (t) {
+        var inner = this.parser.parseInline(t.tokens);
+        var id = inner.replace(/<[^>]*>/g, '').replace(/&[a-z#0-9]+;/gi, '').replace(/[^\w]/g, '').toLowerCase();
+        ids[id] = (ids[id] || 0) + 1;
+        if (ids[id] > 1) id += '-' + (ids[id] - 1);
+        return '<h' + t.depth + ' id="' + id + '">' + inner + '</h' + t.depth + '>\n';
+      } } });
+      md = md.replace(/!\[([^\]]*)\]\(([^)\s]+) =(\d+|\*)x(\d+|\*)\)/g, function (m, alt, src, w, h) {
+        return '<img src="' + src + '" alt="' + alt + '"' + (w !== '*' ? ' width="' + w + '"' : '') + (h !== '*' ? ' height="' + h + '"' : '') + ' />';
+      });
+      target.innerHTML = conv.parse(md);
 
       // Process bemap-formatted code blocks ({"bemap":{...}}).
       var codes = target.querySelectorAll('code');

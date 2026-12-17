@@ -1,4 +1,4 @@
-# MapLibre GL v5 Guide — BeNomad Tiles
+# MapLibre GL v6 Guide — BeNomad Tiles
 
 MapLibre GL JS is the BeMap v2.0 **default path**: GPU-rendered vector tiles served as PMTiles from **BeNomad Tiles** (`mptiles-api.benomad.net`), with 3D buildings, 3D terrain, globe projection, and a Service-Worker-backed browser cache — all out of the box.
 

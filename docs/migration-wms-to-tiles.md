@@ -37,6 +37,8 @@ BeNomad Tiles path (v2.0) — **adds `pmtiles.js`**:
 
 If `pmtiles.js` is missing the library emits a red console banner with
 the exact tag to add. Same goes for `maplibre-gl.js` and `maplibre-gl.css`.
+Since 2.1.0, `maplibre-gl.js` loads `maplibre-gl-worker.mjs` from its own folder:
+copy it next to `maplibre-gl.js`, and serve `.mjs` files as `text/javascript`.
 
 ## The one Context change
 

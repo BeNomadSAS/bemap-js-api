@@ -10,12 +10,12 @@
 
 [![live demo](https://img.shields.io/badge/▶_live_demo-online-2ea44f?style=flat-square)](https://benomadsas.github.io/bemap-js-api/)
 [![docs](https://img.shields.io/badge/docs-docs.benomad.com-1f6feb?style=flat-square)](https://docs.benomad.com/)
-![version](https://img.shields.io/badge/version-2.0.6-2ea44f?style=flat-square)
+![version](https://img.shields.io/badge/version-2.1.0-2ea44f?style=flat-square)
 ![engines](https://img.shields.io/badge/engines-MapLibre%20GL%20·%20Leaflet%20·%20OpenLayers-1f6feb?style=flat-square)
 ![tiles](https://img.shields.io/badge/BeNomad%20Tiles-PMTiles%20vector-8957e5?style=flat-square)
 ![license](https://img.shields.io/badge/license-Commercial-f0883e?style=flat-square)
 
-**Vector tiles · 3D & globe · routing · geocoding · autocomplete · isochrones · EV charging & smart routing** — one unified, engine-agnostic API over **MapLibre GL v5**, **Leaflet 1.9**, and **OpenLayers v10**.
+**Vector tiles · 3D & globe · routing · geocoding · autocomplete · isochrones · EV charging & smart routing** — one unified, engine-agnostic API over **MapLibre GL v6**, **Leaflet 1.9**, and **OpenLayers v10**.
 
 </div>
 
@@ -51,7 +51,7 @@ Copy the **`dist/`** folder from this package into your app (e.g. `public/`, `st
 <script src="dist/leaflet.js"></script>
 <script src="dist/bemap-js-api.min.js"></script>
 ```
-> Swap `leaflet` for `ol` (OpenLayers), or `maplibre-gl` + `pmtiles` (MapLibre + vector tiles). You only need the engine files you actually use.
+> Swap `leaflet` for `ol` (OpenLayers), or `maplibre-gl` + `pmtiles` (MapLibre + vector tiles; keep `maplibre-gl-worker.mjs` next to `maplibre-gl.js`). You only need the engine files you actually use.
 
 **2 · Context → map → marker**
 

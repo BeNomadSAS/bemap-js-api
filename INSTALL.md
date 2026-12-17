@@ -28,7 +28,8 @@ bemap-js-api/
 │   ├── doc/                      # JSDoc API reference — open dist/doc/index.html
 │   ├── ol.js, ol.css             # OpenLayers v10 (only if you use Ol3Map)
 │   ├── leaflet.js, leaflet.css   # Leaflet 1.9 (only if you use LeafletMap)
-│   ├── maplibre-gl.js, .css      # MapLibre GL v5 (only if you use MapLibreMap)
+│   ├── maplibre-gl.js, .css      # MapLibre GL v6 (only if you use MapLibreMap)
+│   ├── maplibre-gl-worker.mjs    # MapLibre worker: keep it next to maplibre-gl.js
 │   ├── pmtiles.js                # PMTiles protocol (required for BeNomad Tiles)
 │   └── leaflet.markercluster.js  # only if you use ClusterLayer with Leaflet
 ├── examples/                     # full runnable dashboard — open examples/index.html
@@ -98,6 +99,8 @@ whatever your bundler serves). Pick only the engine files you actually use.
 
 If `pmtiles.js` is missing the library prints a loud red console error with
 the exact tag to add. Same for `maplibre-gl.js` / `maplibre-gl.css`.
+`maplibre-gl.js` loads `maplibre-gl-worker.mjs` from its own folder: copy both, and
+serve `.mjs` files as `text/javascript`.
 
 ---
 
@@ -284,7 +287,7 @@ src/
   bemap-model/                        Coordinate, BoundingBox, Layer, Marker, etc.
   bemap-ol/bemap-ol-v10/              OpenLayers v10 engine
   bemap-leaflet/                      Leaflet 1.9 engine
-  bemap-maplibre/                     MapLibre v5 engine + BeNomad Tiles + SW client
+  bemap-maplibre/                     MapLibre v6 engine + BeNomad Tiles + SW client
   bemap-sw/sw-tiles.js                Service Worker (emitted to dist/bemap-sw-tiles.js)
   bemap-services-v2/                  V2 service classes (geocoding, routing, POI, EV)
   bemap-services/                     V1 service classes (legacy, retrocompat)

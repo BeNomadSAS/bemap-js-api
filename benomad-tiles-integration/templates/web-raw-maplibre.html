@@ -23,13 +23,15 @@
        exact version and add integrity="sha384-…" crossorigin="anonymous" to each
        tag, OR (preferred) self-host the bundles like the SDK path does under
        /dist/. Loading un-pinned CDN scripts exposes you to CDN compromise. -->
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
-  <script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.css">
   <script src="https://unpkg.com/pmtiles@4/dist/pmtiles.js"></script>
 </head>
 <body>
   <div id="map" style="position:absolute;inset:0"></div>
-  <script>
+  <script type="module">
+    // MapLibre 6 ships as an ES module only (it loads its worker by itself).
+    import * as maplibregl from 'https://unpkg.com/maplibre-gl@6/dist/maplibre-gl.mjs';
+
     var TILES = 'https://mptiles-api-beta.benomad.net';
     var LOGIN = 'YOUR_LOGIN', PASS = 'YOUR_PASSWORD';   // demo/eval only
 

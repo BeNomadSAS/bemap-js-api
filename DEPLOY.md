@@ -54,6 +54,9 @@ opens the dashboard (a redirect + `.nojekyll` are published for you).
 
 Upload the contents of `dist/`, `examples/`, `docs/`, and `lib/` (keep the relative
 layout). Point visitors at `…/examples/`.
+Keep `dist/maplibre-gl-worker.mjs` next to `maplibre-gl.js` and serve `.mjs` files as
+`text/javascript` (GitHub Pages, Netlify, Vercel and most servers already do; old
+servers may need the MIME type added).
 
 ---
 

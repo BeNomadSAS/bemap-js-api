@@ -1,6 +1,6 @@
 # BeMap JS API
 
-> BeNomad's JavaScript SDK for maps, geocoding, routing and electric mobility in web applications. One API over three map engines — MapLibre GL v5, Leaflet 1.9 and OpenLayers v10 — with BeNomad Tiles (vector PMTiles), WMS, and the BeMap REST services behind promise-based classes. Written for AI coding assistants: read the rules below before generating code.
+> BeNomad's JavaScript SDK for maps, geocoding, routing and electric mobility in web applications. One API over three map engines — MapLibre GL v6, Leaflet 1.9 and OpenLayers v10 — with BeNomad Tiles (vector PMTiles), WMS, and the BeMap REST services behind promise-based classes. Written for AI coding assistants: read the rules below before generating code.
 
 - License: commercial — [LICENSE.md](https://benomadsas.github.io/bemap-js-api/LICENSE.md)
 - Distribution: a pre-built bundle in `dist/` (`bemap-js-api.min.js`, ~470 KB); no Node runtime needed on the consumer side.
@@ -34,7 +34,7 @@
 <html><head>
   <link rel="stylesheet" href="/dist/maplibre-gl.css">
   <link rel="stylesheet" href="/dist/bemap-js-api.css">
-  <script src="/dist/maplibre-gl.js"></script>
+  <script src="/dist/maplibre-gl.js"></script>      <!-- loads /dist/maplibre-gl-worker.mjs: copy it too -->
   <script src="/dist/pmtiles.js"></script>
   <script src="/dist/bemap-js-api.js"></script>
 </head>
@@ -72,7 +72,7 @@
   - `proxy` + `bemapEnv` (v2.0.2) — credential-less mode: `new bemap.Context({ proxy: 'https://<their-proxy>', tilesHost: '…' })` with NO `login`/`password`. `proxy` is written like `host`: the scheme is OPTIONAL (a bare `'<their-proxy>'` or `'<their-proxy>/prefix'` inherits its protocol from `secure`); an explicit `http(s)://` always wins; it throws only when no usable host is left (non-http(s) scheme, a half-written one like `'https:/host'`, whitespace, root-relative path — a same-origin `'/api/bemap'` proxy is not supported). Set `proxy` BEFORE constructing a map: `setProxy()` re-targets services/WMS/login and an existing map's proxy hook, but a map built on a proxy-less Context never installs that hook, and **no URL already inside a live map/layer is rewritten** (rebuild the source/layer; a one-shot console notice says so). Protecting the proxy: cross-origin ⇒ per-ENDPOINT allow-list + rate limiting — `Origin` for fetch/XHR endpoints, `Referer` for `<img>` WMS (which sends no `Origin`), and neither is authentication; the SDK sends NO cookies cross-origin (`fetch` is `same-origin`, XHR sets no `withCredentials`), so a session cookie only works for a same-ORIGIN proxy. The consumer's own server injects the credentials. With `proxy` set the SDK sends no `Authorization` and no `appid`/`appcode` ANYWHERE (even if credentials are also configured); services + WMS + the tiles login go through the proxy, while tile bytes and `/api/*` stay direct to `tilesHost`. `bemapEnv` → `X-BeMap-Env` header (sent only when non-empty). Helpers: `.getProxyHeaders()` (object) / `.getProxyHeadersList()` (`[{key,value}]` for `bemap.ajax`). Full contract: [`docs/integration-proxy.md`](https://benomadsas.github.io/bemap-js-api/docs/integration-proxy.md). **Never invent a proxy URL in generated code — use a placeholder like `https://your-proxy.example.com` and tell the user to supply theirs.**
 - `bemap.LeafletMap(ctx, target, options?)` — Leaflet engine
 - `bemap.OlMap(ctx, target, options?)` (alias `bemap.Ol3Map`) — OpenLayers v10 engine
-- `bemap.MapLibreMap(ctx, target, options?)` — MapLibre v5 engine (BeNomad Tiles)
+- `bemap.MapLibreMap(ctx, target, options?)` — MapLibre v6 engine (BeNomad Tiles)
 - `bemap.BemapLayer({ name, styles? })` — engine-adaptive background layer
 - `bemap.VectorLayer`, `bemap.ClusterLayer`, `bemap.RasterLayer`, `bemap.WmsLayer`
 - `bemap.Marker(coordinate, options?)`, `bemap.Popup(coordinate, html|element)`
@@ -240,6 +240,6 @@ All are constructed as `new bemap.<Class>(ctx)`.
 
 ## Versioning
 
-- Latest: **v2.0.4** — see the [changelog](https://benomadsas.github.io/bemap-js-api/CHANGELOG.md).
+- Latest: **v2.1.0** — see the [changelog](https://benomadsas.github.io/bemap-js-api/CHANGELOG.md).
 - BeNomad Tiles (`MapLibreMap`, the Service Worker cache, token authentication) requires v2.
 - v1 applications keep working on v2 unchanged.

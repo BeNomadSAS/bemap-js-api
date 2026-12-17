@@ -8,6 +8,16 @@ In-progress work on the `major_update_leaflet_ol_and_vector` branch; everything 
 
 ---
 
+## [2.1.0] — updated libraries (MapLibre 6), traffic over BeNomad Tiles
+
+No breaking BeMap API change. When upgrading a MapLibre app, also copy `maplibre-gl-worker.mjs` next to `maplibre-gl.js`, serve `.mjs` as JavaScript, and note that MapLibre 6 needs WebGL2.
+
+- Changed (BEMAP-2084): third-party libraries updated after the SBOM scan (pmtiles 4.5.0, jquery 4.1.0, jquery-ui 1.14.2, bootstrap 5.3.9, select2 4.2.0, openlayers 10.11.0, codemirror 5.65.21); showdown replaced by marked in `examples/index.html`; unused mermaid and jQuery-Timepicker-Addon copies removed; demo pages moved to Bootstrap 5 markup; MapLibre: routes and shapes no longer lost when the map keeps animating after a style switch; maplibre-gl 6.19.0 (classic build made from the official ESM release — apps also copy maplibre-gl-worker.mjs next to maplibre-gl.js), pmtiles rebuilt with fflate 0.8.3; MapLibre clusters are put back after a style change (they were lost on setStyle and on a tiles restore); demo dashboard: version select between the stable site and the prerelease in `dev/` (`npx grunt github --site=dev`); `npm run sbom` writes the SBOM and its scan (`sbom/bemap-js-api-<version>.cdx.json` + `.scan.txt`), `npm run build` scans the libraries first and stops on a Critical hole that has a fix.
+- Fixed (BEMAP-2086): on `bemap.MapLibreMap` with BeNomad Tiles (`tilesHost`) or a custom style, a transparent `bemap.BemapLayer` (traffic…) is now drawn over the vector map and comes back after a style change; a background `BemapLayer` (not transparent, or `base: true`) is still skipped there.
+- Docs (BEMAP-2014): the public README links the BeMap REST API documentation at docs.benomad.com (badge + link under the live demo).
+
+---
+
 ## [2.0.6] — WMS transparency on Leaflet
 
 No breaking API change, one fix. Upgrading is a drop-in bundle swap.
